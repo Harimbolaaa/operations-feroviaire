@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Printer, X } from "lucide-react";
 import { formatDateFR, formatNombre } from "../utils/dates";
+import { Button } from "@/components/ui/button";
 
 // Logo de la gare : déposer le fichier dans frontend/public/logo-fce.png.
-// Tant qu'il est absent, un cartouche "FCE" en noir et blanc le remplace (il s'imprime correctement).
 const LOGO = "/logo-fce.png";
 
 function Logo() {
@@ -23,17 +24,12 @@ function Ligne({ label, children }) {
 }
 
 // Reçu (ticket) affiché automatiquement après l'enregistrement d'un billet.
-// "recu" : { id, date, heure, billet, gareDepart, gareArrivee, zone, categorie, nombre,
-//            prixUnitaire, montant, nom_passager, telephone, caissier }
 export default function Recu({ recu, onClose }) {
   const boutonRef = useRef(null);
-  // La fonction de fermeture change à chaque affichage du parent : on la garde dans une
-  // référence pour que l'effet ci-dessous ne s'exécute (et ne reprenne le focus) qu'une fois.
   const fermer = useRef(onClose);
   useEffect(() => { fermer.current = onClose; });
 
   useEffect(() => {
-    // Pendant que le reçu est ouvert, l'impression ne garde que le reçu (voir index.css).
     document.body.classList.add("recu-ouvert");
     boutonRef.current?.focus();
     const touche = (e) => { if (e.key === "Escape") fermer.current(); };
@@ -76,7 +72,6 @@ export default function Recu({ recu, onClose }) {
             <Ligne label="Zone">{recu.zone ? "Zone " + recu.zone : ""}</Ligne>
             <Ligne label="Date">{formatDateFR(recu.date)}</Ligne>
             <Ligne label="Heure">{recu.heure}</Ligne>
-            {/* Le nom du client figure toujours sur le ticket ("-" s'il n'a pas été saisi). */}
             <div className="recu-ligne">
               <span className="recu-label">Nom du client</span>
               <span className="recu-valeur">{recu.nom_passager || "-"}</span>
@@ -98,8 +93,14 @@ export default function Recu({ recu, onClose }) {
         </div>
 
         <div className="recu-actions no-print">
-          <button type="button" className="btn secondary" onClick={onClose}>Fermer</button>
-          <button type="button" className="btn" ref={boutonRef} onClick={() => window.print()}>Imprimer le reçu</button>
+          <Button type="button" variant="outline" className="bg-card" onClick={onClose}>
+            <X className="size-4" />
+            Fermer
+          </Button>
+          <Button type="button" ref={boutonRef} onClick={() => window.print()}>
+            <Printer className="size-4" />
+            Imprimer le reçu
+          </Button>
         </div>
       </div>
     </div>,

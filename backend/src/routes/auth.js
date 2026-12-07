@@ -21,7 +21,7 @@ router.post("/login", wrap(async (req, res) => {
   }
   if (!user.actif) throw new HttpError(401, "Ce compte est désactivé. Contactez l'administrateur.");
 
-  const token = jwt.sign({ id: user.id, username: user.username, role: user.role, nom: user.nom }, process.env.JWT_SECRET, { expiresIn: "7d" });
+  const token = jwt.sign({ id: user.id, username: user.username, role: user.role, nom: user.nom }, process.env.JWT_SECRET || "dev-secret-fce-fianarantsoa", { expiresIn: "7d" });
   res.json({ token, user: { id: user.id, username: user.username, role: user.role, nom: user.nom } });
 }));
 

@@ -1,4 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Calculator,
+  Check,
+  Edit3,
+  Filter,
+  List,
+  MapPin,
+  Plus,
+  Search,
+  Ticket,
+  TicketPlus,
+  Trash2,
+  X,
+} from "lucide-react";
 import api, { messageErreur } from "../../api";
 import { useApi, useDebounce, useStatus } from "../../hooks";
 import { aujourdhui, heureActuelle, formatNombre } from "../../utils/dates";
@@ -7,11 +22,29 @@ import { useAuth } from "../../AuthContext";
 import Recu from "../../components/Recu";
 import Pagination from "../../components/Pagination";
 import StatusMessage from "../../components/StatusMessage";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 const BILLETS = ["FIXE", "PPS"];
 const LIMIT = 50;
 // Date et heure locales du moment (l'ancienne date par défaut était en UTC).
-const nouveau = () => ({ date: aujourdhui(), heure: heureActuelle(), nom_passager: "", telephone: "", gare_depart_id: "", gare_arrivee_id: "", tarif_id: "", billet: "FIXE", nombre: 1 });
+const nouveau = () => ({
+  date: aujourdhui(),
+  heure: heureActuelle(),
+  nom_passager: "",
+  telephone: "",
+  gare_depart_id: "",
+  gare_arrivee_id: "",
+  tarif_id: "",
+  billet: "FIXE",
+  nombre: 1,
+});
 const memeId = (a, b) => String(a) === String(b);
 
 export default function Saisie() {
@@ -26,6 +59,7 @@ export default function Saisie() {
   const [envoi, setEnvoi] = useState(false);
   // Reçu du dernier billet enregistré : affiché automatiquement, fermé par le caissier.
   const [recu, setRecu] = useState(null);
+  const [deleteId, setDeleteId] = useState(null);
   const [filters, setFilters] = useState({ date: "", nom: "", zone: "" });
   const [page, setPage] = useState(1);
   const { status, succes, erreur, fermer } = useStatus();
@@ -34,7 +68,12 @@ export default function Saisie() {
 
   useEffect(() => {
     Promise.all([api.get("/gares"), api.get("/zones"), api.get("/tarifs"), api.get("/tarifs/defaut")])
-      .then(([g, z, t, d]) => { setGares(g.data); setZones(z.data); setTarifs(t.data); setDefauts(d.data); })
+      .then(([g, z, t, d]) => {
+        setGares(g.data);
+        setZones(z.data);
+        setTarifs(t.data);
+        setDefauts(d.data);
+      })
       .catch((err) => erreur(messageErreur(err, "Impossible de charger les gares et les tarifs.")));
   }, [erreur]);
 
@@ -50,7 +89,10 @@ export default function Saisie() {
   const liste = useApi("/passagers", params);
   const rows = liste.data?.rows || [];
   const total = liste.data?.total || 0;
-  const changerFiltre = (patch) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
+  const changerFiltre = (patch) => {
+    setFilters((f) => ({ ...f, ...patch }));
+    setPage(1);
+  };
 
   // --- Zone, tarif et montant déduits du formulaire ---
   const gareDepart = gares.find((g) => memeId(g.id, form.gare_depart_id));
@@ -66,9 +108,14 @@ export default function Saisie() {
   const garesSansZone = [gareDepart, gareArrivee].filter((g) => g && !g.zone_numero);
 
   // Gares proposées : les gares actives, plus celles déjà présentes dans la vente en cours de modification.
-  const garesDispo = gares.filter((g) => g.actif !== false || memeId(g.id, form.gare_depart_id) || memeId(g.id, form.gare_arrivee_id));
+  const garesDispo = gares.filter(
+    (g) => g.actif !== false || memeId(g.id, form.gare_depart_id) || memeId(g.id, form.gare_arrivee_id)
+  );
 
-  const reset = () => { setForm(nouveau()); setEditing(null); };
+  const reset = () => {
+    setForm(nouveau());
+    setEditing(null);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -132,17 +179,19 @@ export default function Saisie() {
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
 
-  const deleteRow = async (id) => {
-    if (!confirm("Supprimer cet enregistrement ?")) return;
+  const confirmDelete = async () => {
+    if (!deleteId) return;
     try {
-      const r = await api.delete("/passagers/" + id);
+      const r = await api.delete("/passagers/" + deleteId);
       succes(r.data.message || "Suppression réussie");
-      if (editing === id) reset();
+      if (editing === deleteId) reset();
       // Dernière ligne de la page supprimée : on revient à la page précédente.
       if (rows.length === 1 && page > 1) setPage(page - 1);
       else liste.reload();
     } catch (err) {
       erreur(messageErreur(err, "Suppression échouée"));
+    } finally {
+      setDeleteId(null);
     }
   };
 
@@ -181,156 +230,355 @@ export default function Saisie() {
     });
   };
 
-  const fermerRecu = () => { setRecu(null); nomRef.current?.focus(); };
-
-  const inputStyle = { minWidth: 80, padding: 6, fontSize: 13 };
-  const selectStyle = { minWidth: 100, padding: 6, fontSize: 13 };
+  const fermerRecu = () => {
+    setRecu(null);
+    nomRef.current?.focus();
+  };
 
   return (
-    <div>
-      <div className="topbar"><h1>Ajout d'un enregistrement</h1></div>
-      <div className="card" ref={formRef} style={editing ? { border: "2px solid var(--primary)" } : undefined}>
-        <h3>{editing ? "Modifier l'enregistrement" : "Nouvel enregistrement"}</h3>
-        <form onSubmit={submit}>
-          <div style={{ overflowX: "auto" }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Nom du passager</th>
-                  <th>Téléphone</th>
-                  <th>Date</th>
-                  <th>Heure</th>
-                  <th>Gare de départ</th>
-                  <th>Gare d'arrivée</th>
-                  <th>Zone</th>
-                  <th>Catégorie</th>
-                  <th>Billet</th>
-                  <th>Nombre du passager</th>
-                  <th>Montant</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td><input ref={nomRef} style={inputStyle} value={form.nom_passager} onChange={(e) => setForm({ ...form, nom_passager: e.target.value })} placeholder="Nom" /></td>
-                  <td><input style={inputStyle} type="tel" value={form.telephone} onChange={(e) => setForm({ ...form, telephone: e.target.value })} onBlur={chercherTelephone} placeholder="Téléphone" title="Pour un passager déjà enregistré, le nom est retrouvé à partir du téléphone" /></td>
-                  <td><input style={inputStyle} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} required /></td>
-                  <td><input style={inputStyle} type="time" value={form.heure} onChange={(e) => setForm({ ...form, heure: e.target.value })} /></td>
-                  <td>
-                    <select style={selectStyle} value={form.gare_depart_id} onChange={(e) => setForm({ ...form, gare_depart_id: e.target.value })} required>
-                      <option value="">--</option>
-                      {garesDispo.map(g => <option key={g.id} value={g.id} disabled={memeId(g.id, form.gare_arrivee_id)}>{g.nom} ({g.code})</option>)}
-                    </select>
-                  </td>
-                  <td>
-                    <select style={selectStyle} value={form.gare_arrivee_id} onChange={(e) => setForm({ ...form, gare_arrivee_id: e.target.value })} required>
-                      <option value="">--</option>
-                      {garesDispo.map(g => <option key={g.id} value={g.id} disabled={memeId(g.id, form.gare_depart_id)}>{g.nom} ({g.code})</option>)}
-                    </select>
-                  </td>
-                  <td><span style={{ fontWeight: 600 }}>{zone ? "Zone " + zone.numero : "-"}</span></td>
-                  <td>
-                    <select style={selectStyle} value={tarif?.id ?? ""} onChange={(e) => setForm({ ...form, tarif_id: e.target.value })} required>
-                      <option value="">--</option>
-                      {tarifsDispo.map(t => <option key={t.id} value={t.id}>{t.categorie}</option>)}
-                    </select>
-                  </td>
-                  <td>
-                    <select style={selectStyle} value={form.billet} onChange={(e) => setForm({ ...form, billet: e.target.value })}>
-                      {BILLETS.map(b => <option key={b} value={b}>{b}</option>)}
-                    </select>
-                  </td>
-                  <td><input style={{ ...inputStyle, minWidth: 60 }} type="number" min="1" step="1" value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} required /></td>
-                  <td><input style={inputStyle} value={montant === null ? "" : formatNombre(montant)} readOnly placeholder="Automatique" title="Calculé selon la zone et la catégorie" /></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Sous le tableau : détail du calcul du montant, alertes et boutons.
-              Les boutons sont ici (et non dans une dernière colonne) pour rester visibles
-              sans défilement horizontal sur un écran étroit. */}
-          <div className="form-actions">
-            <div className="form-hints">
-              {garesSansZone.length > 0 && (
-                <div className="hint warning">
-                  Zone non définie : {garesSansZone.map((g) => g.nom).join(" et ")} n'{garesSansZone.length > 1 ? "ont" : "a"} pas de zone.
-                  Demandez à l'administrateur de la compléter pour que la zone et le prix se calculent.
-                </div>
-              )}
-              {tarif && montant !== null && (
-                <div className="hint">
-                  {zone ? `Zone ${zone.numero} · ` : ""}{tarif.categorie} : {formatNombre(prixUnit)} Ar × {Number(form.nombre) || 0} = <strong>{formatNombre(montant)} Ar</strong>
-                </div>
-              )}
-              {tarif && montant === null && (
-                <div className="hint warning">
-                  Aucun prix défini pour « {tarif.categorie} »{zone ? ` en zone ${zone.numero}` : ""} : contactez l'administrateur.
-                </div>
-              )}
-            </div>
-            <div style={{ whiteSpace: "nowrap" }}>
-              {editing && <button className="btn secondary" type="button" onClick={reset} style={{ marginRight: 6 }}>Annuler</button>}
-              <button className="btn" type="submit" disabled={envoi || montant === null}>{editing ? "Enregistrer" : "Ajouter"}</button>
-            </div>
-          </div>
-        </form>
+    <div className="space-y-4">
+      <div className="flex items-center gap-2.5">
+        <TicketPlus className="size-6 text-primary shrink-0" />
+        <h1 className="text-xl font-bold tracking-tight text-foreground">Ajout d'un enregistrement</h1>
       </div>
 
-      <div className="card">
-        <h3>Filtres</h3>
-        <div className="grid grid-3">
-          <div className="form-row"><label>Date</label><input type="date" value={filters.date} onChange={(e) => changerFiltre({ date: e.target.value })} /></div>
-          <div className="form-row"><label>Nom du passager ou téléphone</label><input value={filters.nom} onChange={(e) => changerFiltre({ nom: e.target.value })} placeholder="Rechercher..." /></div>
-          <div className="form-row">
-            <label>Zone</label>
-            <select value={filters.zone} onChange={(e) => changerFiltre({ zone: e.target.value })}>
-              <option value="">Toutes</option>
-              {zones.map(z => <option key={z.id} value={z.id}>Zone {z.numero}</option>)}
-            </select>
-          </div>
-        </div>
-      </div>
+      <Card ref={formRef} className={editing ? "border-primary ring-2 ring-primary/20" : undefined}>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            {editing ? <Edit3 className="size-4 text-primary" /> : <Plus className="size-4 text-primary" />}
+            {editing ? "Modifier l'enregistrement" : "Nouvel enregistrement"}
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={submit} className="space-y-4">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="min-w-[140px]">Nom du passager</TableHead>
+                  <TableHead className="min-w-[120px]">Téléphone</TableHead>
+                  <TableHead className="min-w-[130px]">Date</TableHead>
+                  <TableHead className="min-w-[100px]">Heure</TableHead>
+                  <TableHead className="min-w-[145px]">Gare de départ</TableHead>
+                  <TableHead className="min-w-[145px]">Gare d'arrivée</TableHead>
+                  <TableHead className="min-w-[85px]">Zone</TableHead>
+                  <TableHead className="min-w-[125px]">Catégorie</TableHead>
+                  <TableHead className="min-w-[95px]">Billet</TableHead>
+                  <TableHead className="min-w-[85px]">Nombre</TableHead>
+                  <TableHead className="min-w-[115px]">Montant</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow className="hover:bg-transparent">
+                  <TableCell>
+                    <Input
+                      ref={nomRef}
+                      className="h-8 text-xs px-2.5"
+                      value={form.nom_passager}
+                      onChange={(e) => setForm({ ...form, nom_passager: e.target.value })}
+                      placeholder="Nom"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      className="h-8 text-xs px-2.5 font-mono"
+                      type="tel"
+                      value={form.telephone}
+                      onChange={(e) => setForm({ ...form, telephone: e.target.value })}
+                      onBlur={chercherTelephone}
+                      placeholder="Téléphone"
+                      title="Pour un passager déjà enregistré, le nom est retrouvé à partir du téléphone"
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      className="h-8 text-xs px-2"
+                      type="date"
+                      value={form.date}
+                      onChange={(e) => setForm({ ...form, date: e.target.value })}
+                      required
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      className="h-8 text-xs px-2"
+                      type="time"
+                      value={form.heure}
+                      onChange={(e) => setForm({ ...form, heure: e.target.value })}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      className="h-8 text-xs pl-2.5"
+                      value={form.gare_depart_id}
+                      onChange={(e) => setForm({ ...form, gare_depart_id: e.target.value })}
+                      required
+                    >
+                      <option value="">--</option>
+                      {garesDispo.map((g) => (
+                        <option key={g.id} value={g.id} disabled={memeId(g.id, form.gare_arrivee_id)}>
+                          {g.nom} ({g.code})
+                        </option>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      className="h-8 text-xs pl-2.5"
+                      value={form.gare_arrivee_id}
+                      onChange={(e) => setForm({ ...form, gare_arrivee_id: e.target.value })}
+                      required
+                    >
+                      <option value="">--</option>
+                      {garesDispo.map((g) => (
+                        <option key={g.id} value={g.id} disabled={memeId(g.id, form.gare_depart_id)}>
+                          {g.nom} ({g.code})
+                        </option>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <span className="font-semibold text-xs text-primary whitespace-nowrap">
+                      {zone ? `Zone ${zone.numero}` : "-"}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      className="h-8 text-xs pl-2.5"
+                      value={tarif?.id ?? ""}
+                      onChange={(e) => setForm({ ...form, tarif_id: e.target.value })}
+                      required
+                    >
+                      <option value="">--</option>
+                      {tarifsDispo.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.categorie}
+                        </option>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Select
+                      className="h-8 text-xs pl-2.5"
+                      value={form.billet}
+                      onChange={(e) => setForm({ ...form, billet: e.target.value })}
+                    >
+                      {BILLETS.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </Select>
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      className="h-8 text-xs px-2 font-mono tabular-nums"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={form.nombre}
+                      onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+                      required
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Input
+                      className="h-8 text-xs px-2 font-mono font-semibold tabular-nums bg-muted/50"
+                      value={montant === null ? "" : formatNombre(montant)}
+                      readOnly
+                      placeholder="Auto"
+                      title="Calculé selon la zone et la catégorie"
+                    />
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </Table>
 
-      <div className="card">
-        <h3>Enregistrements ({total.toLocaleString("fr-FR")})</h3>
-        {liste.error && <div className="hint warning">{liste.error}</div>}
-        <div style={{ overflowX: "auto" }}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Nom du passager</th><th>Téléphone</th><th>Date</th><th>Heure</th><th>Gare de départ</th><th>Gare d'arrivée</th><th>Zone</th><th>Catégorie</th><th>Billet</th><th>Nombre du passager</th><th>Montant</th><th>Caissier</th><th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex-1 space-y-2">
+                {garesSansZone.length > 0 && (
+                  <Alert variant="warning">
+                    <AlertTriangle />
+                    <AlertDescription>
+                      Zone non définie : {garesSansZone.map((g) => g.nom).join(" et ")} n'
+                      {garesSansZone.length > 1 ? "ont" : "a"} pas de zone. Demandez à l'administrateur de la compléter
+                      pour que la zone et le prix se calculent.
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {tarif && montant !== null && (
+                  <Alert variant="info">
+                    <Calculator />
+                    <AlertDescription className="text-sm font-medium">
+                      {zone ? `Zone ${zone.numero} · ` : ""}
+                      {tarif.categorie} :{" "}
+                      <span className="font-mono tabular-nums">
+                        {formatNombre(prixUnit)} Ar × {Number(form.nombre) || 0} ={" "}
+                        <strong className="text-primary">{formatNombre(montant)} Ar</strong>
+                      </span>
+                    </AlertDescription>
+                  </Alert>
+                )}
+                {tarif && montant === null && (
+                  <Alert variant="warning">
+                    <AlertTriangle />
+                    <AlertDescription>
+                      Aucun prix défini pour « {tarif.categorie} »{zone ? ` en zone ${zone.numero}` : ""} : contactez
+                      l'administrateur.
+                    </AlertDescription>
+                  </Alert>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {editing && (
+                  <Button type="button" variant="outline" onClick={reset}>
+                    <X className="size-4" />
+                    Annuler
+                  </Button>
+                )}
+                <Button type="submit" disabled={envoi || montant === null}>
+                  {editing ? <Check className="size-4" /> : <Plus className="size-4" />}
+                  {editing ? "Enregistrer" : "Ajouter"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Filter className="size-4 text-primary" />
+            Filtres
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <Label>Date</Label>
+              <Input type="date" value={filters.date} onChange={(e) => changerFiltre({ date: e.target.value })} />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="flex items-center gap-1.5">
+                <Search className="size-3.5 text-muted-foreground" />
+                Nom du passager ou téléphone
+              </Label>
+              <Input
+                value={filters.nom}
+                onChange={(e) => changerFiltre({ nom: e.target.value })}
+                placeholder="Rechercher..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="flex items-center gap-1.5">
+                <MapPin className="size-3.5 text-muted-foreground" />
+                Zone
+              </Label>
+              <Select value={filters.zone} onChange={(e) => changerFiltre({ zone: e.target.value })}>
+                <option value="">Toutes</option>
+                {zones.map((z) => (
+                  <option key={z.id} value={z.id}>
+                    Zone {z.numero}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <List className="size-4 text-primary" />
+            <span>Enregistrements</span>
+            <span className="font-mono text-sm font-normal text-muted-foreground tabular-nums">
+              ({total.toLocaleString("fr-FR")})
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {liste.error && (
+            <Alert variant="warning" className="mb-4">
+              <AlertTriangle />
+              <AlertDescription>{liste.error}</AlertDescription>
+            </Alert>
+          )}
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Nom du passager</TableHead>
+                <TableHead>Téléphone</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Heure</TableHead>
+                <TableHead>Gare de départ</TableHead>
+                <TableHead>Gare d'arrivée</TableHead>
+                <TableHead>Zone</TableHead>
+                <TableHead>Catégorie</TableHead>
+                <TableHead>Billet</TableHead>
+                <TableHead className="text-right">Nombre</TableHead>
+                <TableHead className="text-right">Montant</TableHead>
+                <TableHead>Caissier</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.length === 0 && (
-                <tr><td colSpan={13} style={{ color: "var(--muted)" }}>{liste.loading ? "Chargement..." : "Aucun enregistrement."}</td></tr>
+                <TableRow>
+                  <TableCell colSpan={13} className="text-center text-muted-foreground py-8">
+                    {liste.loading ? "Chargement..." : "Aucun enregistrement."}
+                  </TableCell>
+                </TableRow>
               )}
-              {rows.map(r => (
-                <tr key={r.id} style={editing === r.id ? { background: "var(--primary-soft)" } : undefined}>
-                  <td>{r.nom_passager || "-"}</td>
-                  <td>{r.telephone || "-"}</td>
-                  <td>{r.date?.slice(0, 10)}</td>
-                  <td>{r.heure || "-"}</td>
-                  <td>{r.gare_depart_nom || "-"}</td>
-                  <td>{r.gare_arrivee_nom || "-"}</td>
-                  <td>{r.zone_numero ? "Zone " + r.zone_numero : "-"}</td>
-                  <td>{r.tarif_categorie || "-"}</td>
-                  <td>{r.billet || "-"}</td>
-                  <td>{r.nombre}</td>
-                  <td>{formatNombre(r.montant)}</td>
-                  <td>{r.caissier_nom || "-"}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    <button className="btn sm secondary" onClick={() => voirTicket(r)}>Ticket</button>{" "}
-                    <button className="btn sm" onClick={() => editRow(r)}>Modifier</button>{" "}
-                    <button className="btn sm danger" onClick={() => deleteRow(r.id)}>Suppr</button>
-                  </td>
-                </tr>
+              {rows.map((r) => (
+                <TableRow key={r.id} className={editing === r.id ? "bg-primary-soft/60" : undefined}>
+                  <TableCell className="font-medium">{r.nom_passager || "-"}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.telephone || "-"}</TableCell>
+                  <TableCell className="font-mono text-xs whitespace-nowrap">{r.date?.slice(0, 10)}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.heure || "-"}</TableCell>
+                  <TableCell>{r.gare_depart_nom || "-"}</TableCell>
+                  <TableCell>{r.gare_arrivee_nom || "-"}</TableCell>
+                  <TableCell className="whitespace-nowrap">{r.zone_numero ? `Zone ${r.zone_numero}` : "-"}</TableCell>
+                  <TableCell>{r.tarif_categorie || "-"}</TableCell>
+                  <TableCell className="font-mono text-xs">{r.billet || "-"}</TableCell>
+                  <TableCell className="text-right font-mono tabular-nums">{r.nombre}</TableCell>
+                  <TableCell className="text-right font-mono font-medium tabular-nums whitespace-nowrap">
+                    {formatNombre(r.montant)}
+                  </TableCell>
+                  <TableCell>{r.caissier_nom || "-"}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <Button size="sm" variant="outline" onClick={() => voirTicket(r)}>
+                        <Ticket className="size-3.5" />
+                        Ticket
+                      </Button>
+                      <Button size="sm" onClick={() => editRow(r)}>
+                        <Edit3 className="size-3.5" />
+                        Modifier
+                      </Button>
+                      <Button size="sm" variant="destructive" onClick={() => setDeleteId(r.id)}>
+                        <Trash2 className="size-3.5" />
+                        Suppr
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <Pagination page={page} limit={LIMIT} total={total} onChange={setPage} />
-      </div>
+            </TableBody>
+          </Table>
+          <Pagination page={page} limit={LIMIT} total={total} onChange={setPage} />
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        onOpenChange={(open) => !open && setDeleteId(null)}
+        title="Supprimer cet enregistrement ?"
+        description="Cette réservation sera définitivement retirée de la base de données."
+        confirmLabel="Supprimer"
+        onConfirm={confirmDelete}
+      />
 
       {recu && <Recu recu={recu} onClose={fermerRecu} />}
       <StatusMessage status={status} onClose={fermer} />

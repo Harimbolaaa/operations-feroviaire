@@ -1,4 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Banknote,
+  CalendarRange,
+  Download,
+  FileSpreadsheet,
+  MapPin,
+  Printer,
+  Ticket,
+  User,
+  Users,
+} from "lucide-react";
 import api from "../../api";
 import { useApi } from "../../hooks";
 import { calculerPeriode, paramsPeriode, formatDateFR } from "../../utils/dates";
@@ -6,6 +18,11 @@ import PeriodPicker from "../../components/PeriodPicker";
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 const fmt = (n) => Number(n || 0).toLocaleString("fr-FR");
 const EMPTY_GROUP = () => ({ nombre: 0, montant: 0 });
@@ -34,24 +51,31 @@ export default function AdminDashboard() {
   const { data, loading, error: loadError } = useApi("/stats/tableau", params);
   const error = exportError || loadError;
 
-  // Colonnes = les catégories en vente, plus celles présentes dans les données
-  // (catégorie désactivée, vente sans catégorie). Aucune vente ne reste hors colonnes :
-  // la somme des colonnes est toujours égale au total.
   const categories = useMemo(() => {
     if (!data) return [];
     const liste = [...data.categories];
-    data.lignes.forEach((l) => { if (!liste.includes(l.categorie)) liste.push(l.categorie); });
+    data.lignes.forEach((l) => {
+      if (!liste.includes(l.categorie)) liste.push(l.categorie);
+    });
     return liste;
   }, [data]);
 
-  // Un seul grand tableau : une ligne par date + gare de départ + gare d'arrivée + billet
   const tableRows = useMemo(() => {
     if (!data) return [];
     const map = new Map();
     data.lignes.forEach((l) => {
       const key = `${l.date}|${l.depart}|${l.arrivee}|${l.billet}`;
       if (!map.has(key)) {
-        map.set(key, { date: l.date, depart: l.depart, arrivee: l.arrivee, zone: "-", billet: l.billet, passagers: 0, montant: 0, groupes: {} });
+        map.set(key, {
+          date: l.date,
+          depart: l.depart,
+          arrivee: l.arrivee,
+          zone: "-",
+          billet: l.billet,
+          passagers: 0,
+          montant: 0,
+          groupes: {},
+        });
       }
       const line = map.get(key);
       if (line.zone === "-" && l.zone_numero) line.zone = `Zone ${l.zone_numero}`;
@@ -66,7 +90,9 @@ export default function AdminDashboard() {
 
   const totals = useMemo(() => {
     const t = { nombre: 0, montant: 0, groupes: {} };
-    categories.forEach((c) => { t.groupes[c] = EMPTY_GROUP(); });
+    categories.forEach((c) => {
+      t.groupes[c] = EMPTY_GROUP();
+    });
     tableRows.forEach((line) => {
       Object.entries(line.groupes).forEach(([c, g]) => {
         t.groupes[c].nombre += g.nombre;
@@ -90,23 +116,43 @@ export default function AdminDashboard() {
       [periodLabel],
       [],
       [
-        "Date", "Gare de départ", "Gare d'arrivée", "Zone", "Billet", "Nombre passagers",
+        "Date",
+        "Gare de départ",
+        "Gare d'arrivée",
+        "Zone",
+        "Billet",
+        "Nombre passagers",
         ...categories.flatMap((c) => [`${c} Nombre`, `${c} Montant`]),
       ],
     ];
     tableRows.forEach((line) => {
       aoa.push([
-        formatDateFR(line.date), line.depart, line.arrivee, line.zone, line.billet, line.passagers,
+        formatDateFR(line.date),
+        line.depart,
+        line.arrivee,
+        line.zone,
+        line.billet,
+        line.passagers,
         ...categories.flatMap((c) => [groupe(line, c).nombre, groupe(line, c).montant]),
       ]);
     });
     aoa.push([
-      `TOTAL : ${fmt(totals.montant)}`, "", "", "", "", totals.nombre,
+      `TOTAL : ${fmt(totals.montant)}`,
+      "",
+      "",
+      "",
+      "",
+      totals.nombre,
       ...categories.flatMap((c) => [totals.groupes[c].nombre, totals.groupes[c].montant]),
     ]);
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     ws["!cols"] = [
-      { wch: 12 }, { wch: 18 }, { wch: 18 }, { wch: 8 }, { wch: 10 }, { wch: 16 },
+      { wch: 12 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 8 },
+      { wch: 10 },
+      { wch: 16 },
       ...categories.flatMap((c) => [{ wch: c.length + 8 }, { wch: c.length + 9 }]),
     ];
     XLSX.utils.book_append_sheet(wb, ws, "Statistiques");
@@ -180,48 +226,120 @@ export default function AdminDashboard() {
   const exportImpossible = !data || tableRows.length === 0;
 
   return (
-    <div>
-      <div className="topbar no-print">
-        <h1>Statistiques Voyageurs — Administration</h1>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn secondary" onClick={printReport} disabled={exportImpossible}>Imprimer</button>
-          <button className="btn" onClick={exportPdf} disabled={busy === "pdf" || exportImpossible}>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-4 flex-wrap no-print">
+        <div className="flex items-center gap-2.5">
+          <Users className="size-6 text-primary shrink-0" />
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
+            Statistiques Voyageurs — Administration
+          </h1>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Button variant="outline" onClick={printReport} disabled={exportImpossible}>
+            <Printer className="size-4" />
+            Imprimer
+          </Button>
+          <Button onClick={exportPdf} disabled={busy === "pdf" || exportImpossible}>
+            <Download className="size-4" />
             {busy === "pdf" ? "PDF..." : "Télécharger en PDF"}
-          </button>
-          <button className="btn success" onClick={exportExcel} disabled={exportImpossible}>Exporter en Excel</button>
+          </Button>
+          <Button variant="success" onClick={exportExcel} disabled={exportImpossible}>
+            <FileSpreadsheet className="size-4" />
+            Exporter en Excel
+          </Button>
         </div>
       </div>
 
-      <div className="card no-print">
-        <h3>Période (obligatoire)</h3>
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <PeriodPicker value={periode} onChange={setPeriode} modes={MODES} />
-          <div className="form-row" style={{ marginBottom: 0, minWidth: 150 }}>
-            <label>Caissier</label>
-            <select value={caissier} onChange={(e) => setCaissier(e.target.value)}>
-              <option value="">Tous</option>
-              {caissiers.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}
-            </select>
+      <Card className="no-print">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CalendarRange className="size-4 text-primary" />
+            Période (obligatoire)
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <PeriodPicker value={periode} onChange={setPeriode} modes={MODES} />
+            <div className="space-y-1.5 min-w-[160px]">
+              <Label className="flex items-center gap-1.5">
+                <User className="size-3.5 text-muted-foreground" />
+                Caissier
+              </Label>
+              <Select value={caissier} onChange={(e) => setCaissier(e.target.value)}>
+                <option value="">Tous</option>
+                {caissiers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nom}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="text-xs text-muted-foreground pb-2">
+              {periode.erreur ||
+                (periode.incomplet
+                  ? "Choisissez la période."
+                  : loading
+                    ? "Chargement..."
+                    : `${tableRows.length} ligne(s) — ${periodLabel}`)}
+            </div>
           </div>
-          <div style={{ fontSize: 13, color: "var(--muted)", paddingBottom: 8 }}>
-            {periode.erreur || (periode.incomplet ? "Choisissez la période." : loading ? "Chargement..." : `${tableRows.length} ligne(s) — ${periodLabel}`)}
+
+          {error && (
+            <Alert variant="destructive">
+              <AlertTriangle />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-muted/30">
+            <div className="p-4 flex items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <Users className="size-5" />
+              </div>
+              <div>
+                <div className="font-mono text-2xl font-bold text-primary tabular-nums">
+                  {totals.nombre.toLocaleString("fr-FR")}
+                </div>
+                <div className="text-xs text-muted-foreground">Voyageurs</div>
+              </div>
+            </div>
+            <div className="p-4 flex items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <Banknote className="size-5" />
+              </div>
+              <div>
+                <div className="font-mono text-2xl font-bold text-primary tabular-nums">{fmt(totals.montant)}</div>
+                <div className="text-xs text-muted-foreground">Montant total (Ar)</div>
+              </div>
+            </div>
+            <div className="p-4 flex items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <Ticket className="size-5" />
+              </div>
+              <div>
+                <div className="font-mono text-2xl font-bold text-primary tabular-nums">
+                  {data?.enregistrements ?? 0}
+                </div>
+                <div className="text-xs text-muted-foreground">Enregistrements</div>
+              </div>
+            </div>
+            <div className="p-4 flex items-center gap-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                <MapPin className="size-5" />
+              </div>
+              <div>
+                <div className="font-mono text-2xl font-bold text-primary tabular-nums">{data?.gares ?? 0}</div>
+                <div className="text-xs text-muted-foreground">Gares de départ</div>
+              </div>
+            </div>
           </div>
-        </div>
-        {error && <div style={{ marginTop: 10, color: "var(--danger)", fontSize: 13 }}>{error}</div>}
-        <div className="grid grid-4" style={{ marginTop: 16 }}>
-          <div className="card"><div className="stat">{totals.nombre.toLocaleString("fr-FR")}</div><div className="stat-label">Voyageurs</div></div>
-          <div className="card"><div className="stat">{fmt(totals.montant)}</div><div className="stat-label">Montant total (Ar)</div></div>
-          <div className="card"><div className="stat">{data?.enregistrements ?? 0}</div><div className="stat-label">Enregistrements</div></div>
-          <div className="card"><div className="stat">{data?.gares ?? 0}</div><div className="stat-label">Gares de départ</div></div>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
       <div className="stats-report" ref={reportRef}>
         <div className="print-report-header">
           <div className="print-report-title">Gare FCE Fianarantsoa</div>
-          <div className="print-report-subtitle">
-            Statistiques des voyageurs - {periodLabel}
-          </div>
+          <div className="print-report-subtitle">Statistiques des voyageurs - {periodLabel}</div>
         </div>
 
         <div className="report-header">
@@ -240,7 +358,11 @@ export default function AdminDashboard() {
                   <th rowSpan={2}>Zone</th>
                   <th rowSpan={2}>Billet</th>
                   <th rowSpan={2}>Nombre passagers</th>
-                  {categories.map((c) => <th key={c} colSpan={2}>{c}</th>)}
+                  {categories.map((c) => (
+                    <th key={c} colSpan={2}>
+                      {c}
+                    </th>
+                  ))}
                 </tr>
                 <tr>
                   {categories.map((c) => [<th key={c + "n"}>Nombre</th>, <th key={c + "m"}>Montant</th>])}
@@ -249,7 +371,9 @@ export default function AdminDashboard() {
               <tbody>
                 {tableRows.length === 0 && (
                   <tr>
-                    <td colSpan={6 + categories.length * 2}>{loading ? "Chargement..." : "Aucune donnée pour cette période."}</td>
+                    <td colSpan={6 + categories.length * 2}>
+                      {loading ? "Chargement..." : "Aucune donnée pour cette période."}
+                    </td>
                   </tr>
                 )}
                 {tableRows.map((line, i) => (

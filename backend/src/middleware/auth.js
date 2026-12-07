@@ -7,7 +7,7 @@ async function authMiddleware(req, res, next) {
   const token = header.replace("Bearer ", "");
   let decoded;
   try {
-    decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET || "dev-secret-fce-fianarantsoa");
   } catch (e) {
     return res.status(401).json({ error: "Session expirée, reconnectez-vous." });
   }

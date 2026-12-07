@@ -49,7 +49,7 @@ if (fs.existsSync(distPath)) {
 // Toutes les erreurs des routes arrivent ici et repartent en JSON avec un message lisible.
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 4000;
+const PORT = process.env.PORT || 3000;
 initSchema().then(() => {
-  app.listen(PORT, () => console.log("Backend listening on " + PORT));
+  app.listen(PORT, "0.0.0.0", () => console.log("Backend listening on " + PORT));
 }).catch(e => { console.error(e); process.exit(1); });

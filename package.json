@@ -2,10 +2,31 @@
   "name": "gare-fce",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
   "scripts": {
-    "install:all": "cd backend && npm install && cd ../frontend && npm install",
-    "build": "cd frontend && npm run build",
-    "start": "cd backend && npm start",
-    "seed": "cd backend && npm run seed"
+    "dev": "npm run build && npm start",
+    "build": "npm run build --workspace=frontend",
+    "start": "npm start --workspace=backend",
+    "lint": "npm run lint --workspace=frontend",
+    "seed": "npm run seed --workspace=backend"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "^1.3.3",
+    "@radix-ui/react-label": "^2.1.19",
+    "@radix-ui/react-popover": "^1.3.3",
+    "@radix-ui/react-slot": "^1.5.2",
+    "@radix-ui/react-tabs": "^1.2.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.88.0",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5"
   }
 }

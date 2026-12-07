@@ -1,22 +1,64 @@
+const bcrypt = require("bcryptjs");
 const { PRIX_DEFAUT } = require("./utils/prixDefaut");
 const { GRILLE, TYPES } = require("./utils/tarifsMarchandise");
 const { Pool, types } = require("pg");
+const { createMockPool } = require("./mockDb");
 require("dotenv").config();
 
 // Les colonnes DATE restent des chaînes "AAAA-MM-JJ" : sans cela, pg les convertit
 // en objet Date et la sérialisation JSON décale le jour selon le fuseau horaire.
 types.setTypeParser(1082, (v) => v);
 
-const pool = new Pool({
-  host: process.env.DB_HOST,
-  port: process.env.DB_PORT,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
-});
+const hasPgConfig = Boolean(process.env.DATABASE_URL || process.env.DB_HOST);
+const isLocalDbUrl =
+  !process.env.DATABASE_URL ||
+  /localhost|127\.0\.0\.1/i.test(process.env.DATABASE_URL);
+const useSslForUrl =
+  process.env.DB_SSL !== "false" &&
+  (!isLocalDbUrl || process.env.DB_SSL === "true");
+
+let activePool = hasPgConfig
+  ? new Pool(
+      process.env.DATABASE_URL
+        ? {
+            connectionString: process.env.DATABASE_URL,
+            ...(useSslForUrl
+              ? {
+                  ssl: {
+                    rejectUnauthorized:
+                      process.env.DB_SSL_REJECT_UNAUTHORIZED === "true",
+                  },
+                }
+              : {}),
+          }
+        : {
+            host: process.env.DB_HOST,
+            port: process.env.DB_PORT,
+            user: process.env.DB_USER,
+            password: process.env.DB_PASSWORD,
+            database: process.env.DB_NAME,
+          }
+    )
+  : createMockPool();
+
+const pool = {
+  query: (...args) => activePool.query(...args),
+  connect: (...args) => activePool.connect(...args),
+};
 
 async function initSchema() {
-  const client = await pool.connect();
+  if (!hasPgConfig) {
+    console.warn("[AI Studio] PostgreSQL non configuré — base en mémoire active");
+    return;
+  }
+  let client;
+  try {
+    client = await activePool.connect();
+  } catch (err) {
+    console.warn("[AI Studio] PostgreSQL indisponible (" + err.message + ") — bascule vers la base en mémoire");
+    activePool = createMockPool();
+    return;
+  }
   try {
     await client.query("BEGIN");
 
@@ -215,6 +257,9 @@ async function initSchema() {
     await client.query("CREATE INDEX IF NOT EXISTS passagers_telephone_idx ON passagers (telephone)");
     await client.query("CREATE INDEX IF NOT EXISTS marchandises_date_idx ON marchandises (date)");
 
+    // Données initiales (si la base vient d'être créée : zones, gares, tarifs, comptes par défaut)
+    await seedInitialIfEmpty(client);
+
     // Grille tarifaire : un prix par catégorie et par zone (zones 1 à 3).
     await appliquerGrilleTarifs(client);
 
@@ -245,6 +290,67 @@ async function appliquerGrilleTarifs(db) {
         `UPDATE tarifs t SET montant = $2 FROM zones z
          WHERE z.id = t.zone_id AND z.numero = $3 AND LOWER(t.categorie) = LOWER($1) AND t.montant = 0`,
         [categorie, montant, Number(numero)]
+      );
+    }
+  }
+}
+
+async function seedInitialIfEmpty(db) {
+  const zonesCount = (await db.query("SELECT COUNT(*)::int AS n FROM zones")).rows[0].n;
+  if (zonesCount === 0) {
+    for (const z of [
+      { numero: 1, nom: "Zone 1" },
+      { numero: 2, nom: "Zone 2" },
+      { numero: 3, nom: "Zone 3" },
+      { numero: 4, nom: "Zone 4" },
+    ]) {
+      await db.query("INSERT INTO zones (numero, nom) VALUES ($1, $2) ON CONFLICT (numero) DO NOTHING", [z.numero, z.nom]);
+    }
+  }
+
+  const garesCount = (await db.query("SELECT COUNT(*)::int AS n FROM gares")).rows[0].n;
+  if (garesCount === 0) {
+    const zr = await db.query("SELECT id, numero FROM zones");
+    const zoneByNum = Object.fromEntries(zr.rows.map((z) => [z.numero, z.id]));
+    const garesData = [
+      { nom: "Fianarantsoa", code: "FIA", zone: 1 },
+      { nom: "Vohimasina", code: "VHM", zone: 1 },
+      { nom: "Sahambavy", code: "SBV", zone: 1 },
+      { nom: "Ampitambe", code: "APT", zone: 1 },
+      { nom: "Ranomena", code: "RNM", zone: 1 },
+      { nom: "Andrambovato", code: "ADV", zone: 1 },
+      { nom: "Madiorano", code: "MDR", zone: 2 },
+      { nom: "Tolongoina", code: "TLG", zone: 2 },
+      { nom: "Amboanjombe", code: "ABJ", zone: 2 },
+      { nom: "Manampatrana", code: "MPT", zone: 2 },
+      { nom: "Ionilahy", code: "ION", zone: 2 },
+      { nom: "Mahabako", code: "MBK", zone: 3 },
+      { nom: "Fenomby", code: "FNB", zone: 3 },
+    ];
+    for (const g of garesData) {
+      await db.query(
+        "INSERT INTO gares (nom, code, zone_id) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING",
+        [g.nom, g.code, zoneByNum[g.zone] ?? null]
+      );
+    }
+  }
+
+  const tarifsCount = (await db.query("SELECT COUNT(*)::int AS n FROM tarifs")).rows[0].n;
+  if (tarifsCount === 0) {
+    await db.query("INSERT INTO tarifs (categorie, montant) VALUES ('2ème classe', 0)");
+  }
+
+  const usersCount = (await db.query("SELECT COUNT(*)::int AS n FROM users")).rows[0].n;
+  if (usersCount === 0) {
+    for (const u of [
+      { username: "caissier", password: "caissier123", role: "caissier", nom: "Caissier" },
+      { username: "marchandise", password: "marchandise123", role: "marchandise", nom: "Administrateur des marchandises" },
+      { username: "admin", password: "admin123", role: "admin", nom: "Administrateur" },
+    ]) {
+      const hash = await bcrypt.hash(u.password, 10);
+      await db.query(
+        "INSERT INTO users (username, password_hash, role, nom) VALUES ($1, $2, $3, $4) ON CONFLICT (username) DO NOTHING",
+        [u.username, hash, u.role, u.nom]
       );
     }
   }
